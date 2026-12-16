@@ -1,0 +1,10 @@
+localparam [31:0]
+    EXC_INSTR_ADDR_UNALIGNED = 32'd0,
+    EXC_INSTR_ACCESS_FAULT   = 32'd1,
+    EXC_ILLEGAL_INSTR        = 32'd2,
+    EXC_BREAKPOINT           = 32'd3,
+    EXC_LOAD_ADDR_UNALIGNED  = 32'd4,
+    EXC_LOAD_ACCESS_FAULT    = 32'd5,
+    EXC_STORE_ADDR_UNALIGNED = 32'd6,
+    EXC_STORE_ACCESS_FAULT   = 32'd7,
+    EXC_ECALL_M              = 32'd11;
