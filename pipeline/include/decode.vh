@@ -7,8 +7,8 @@ localparam [6:0]
     OP_B     = 7'h63,
     OP_LUI   = 7'h37,
     OP_AUIPC = 7'h17,
-    OP_J     = 7'h6f;
-    OP_SYSTEM = 7'h83;
+    OP_J     = 7'h6f,
+    OP_SYSTEM = 7'h73;
 
 localparam 
     ALU_SRC1_RS1 = 1'h0,

@@ -32,12 +32,6 @@ module csr_file (
     reg [31:0] mcause;      // bit[31]:TRAP原因，0表示同步异常，1表示中断，bit[30:0]:具体原因
     reg [31:0] mtval;       // 保存与异常相关的附加信息
     // wire [31:0] mip;         // 哪些中断需要处理，bit[3]:MSIP，软件中断，bit[7]:MTIP,定时器中断，bit[11]：MEIP,外部中断
-    
-    localparam MSTATUS_WMASK = 32'h0000_0088;
-    localparam MSTATUS_FIXED = 32'h0000_1800;
-    localparam MIE_WMASK = 32'h0000_0888; 
-    localparam MTVEC_WMASK = 32'hFFFF_FFFC;
-    localparam MEPC_WMASK = 32'hFFFF_FFFC;
 
     assign misa = 32'h4000_0100;
     assign mip = {20'h0, irq_external, 3'h0, irq_timer, 3'h0, irq_software, 3'h0}; // 软件不能清除挂起
