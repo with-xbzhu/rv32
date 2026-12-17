@@ -11,7 +11,11 @@ module core (
     output wire [31:0]  dmem_addr,
     output wire [31:0]  dmem_wdata,
     input wire [31:0]   dmem_rdata,
-    input wire          dmem_addr_oob // to-do
+    input wire          dmem_addr_oob,
+    // irq
+    input wire irq_timer, 
+    input wire irq_software, 
+    input wire irq_external
 );
 
     `include "../include/alu.vh"
@@ -39,8 +43,9 @@ module core (
 
     assign imem_addr_unaligned = (pc_current[1:0] != 2'h0);
     assign imem_addr           = pc_current;
-    assign pc_en               = !load_use_hazard || branch_taken;
-    assign if_flush            = branch_taken;
+    // assign pc_en            = !load_use_hazard || branch_taken;
+    assign pc_en               = redirect_valid || branch_taken || !if_stall; // 需要分析
+    assign if_flush            = branch_taken || trap_flush ;
     assign if_stall            = load_use_hazard;
 
     always@(posedge clk or negedge rstn) begin
@@ -54,11 +59,14 @@ module core (
     end
 
     always @(*) begin
-        if (branch_taken) begin // ID阶段直接旁路过来，不等存寄存器
+        if (redirect_valid) begin
+            pc_next = redirect_addr;
+        end
+        else if (branch_taken) begin // ID阶段直接旁路过来，不等存寄存器
             pc_next = bru_target_addr;
         end
         else begin
-            pc_next = pc_current + 4;
+            pc_next = pc_current + 32'h4;
         end
     end
 
@@ -136,6 +144,7 @@ module core (
     wire            instr_legal; // to-do
     wire            illegal_instr;
     wire            rs1_used, rs2_used;
+    wire            is_ecall, is_ebreak, is_mret;
 
     reg [3:0]       id_ex_alu_ctrl;
     reg             id_ex_reg_write;
@@ -155,6 +164,7 @@ module core (
     reg [31:0]      id_ex_exception_tval;
     reg [11:0]      id_ex_csr_addr;
     reg             id_ex_csr_write;
+    reg             id_ex_mret;
 
     assign opcode       = if_id_instr[6:0];
     assign funct3       = if_id_instr[14:12];
@@ -167,7 +177,7 @@ module core (
     assign reg_rdata1_bypass = ((rs1 == mem_wb_rd1) && reg_we && (reg_waddr1 != 5'h0)) ? reg_wdata1 : reg_rdata1;
     assign reg_rdata2_bypass = ((rs2 == mem_wb_rd1) && reg_we && (reg_waddr1 != 5'h0)) ? reg_wdata1 : reg_rdata2;
     assign ex_mem_read       = (id_ex_reg_src == REG_SRC_MEM);
-    assign id_flush          = load_use_hazard || branch_taken;
+    assign id_flush          = load_use_hazard || branch_taken || trap_flush ;
     assign illegal_instr     = if_id_valid && !instr_legal;
 
     hazard_unit u_hazard_unit (
@@ -197,7 +207,10 @@ module core (
         .instr_legal(instr_legal),
         .rs1_used(rs1_used),
         .rs2_used(rs2_used),
-        .csr_write(csr_write)
+        .csr_write(csr_write),
+        .is_ecall(is_ecall),
+        .is_ebreak(is_ebreak),
+        .is_mret(is_mret)
     );
 
     reg_file u_reg_file(
@@ -228,6 +241,16 @@ module core (
                 id_exception_cause = EXC_ILLEGAL_INSTR;
                 id_exception_tval  = if_id_instr;
             end
+            else if (is_ecall) begin
+                id_exception_valid = 1'h1;
+                id_exception_cause = EXC_ECALL_M;
+                id_exception_tval  = 32'h0;
+            end
+            else if (is_ebreak) begin
+                id_exception_valid = 1'h1;
+                id_exception_cause = EXC_BREAKPOINT;
+                id_exception_tval  = 32'h0;
+            end
         end
     end
 
@@ -254,6 +277,7 @@ module core (
             id_ex_exception_tval  <= 32'h0;
             id_ex_csr_addr      <= 12'h0;
             id_ex_csr_write     <= 1'h0;
+            id_ex_mret          <= 1'h0;
         end
         else if (id_flush) begin
             id_ex_alu_ctrl      <= 4'h0;
@@ -277,6 +301,7 @@ module core (
             id_ex_exception_tval  <= 32'h0;
             id_ex_csr_addr      <= 12'h0;
             id_ex_csr_write     <= 1'h0;
+            id_ex_mret          <= 1'h0;
         end
         else begin
             id_ex_alu_ctrl      <= alu_ctrl;
@@ -300,6 +325,7 @@ module core (
             id_ex_exception_tval  <= id_exception_tval;
             id_ex_csr_addr      <= csr_addr;
             id_ex_csr_write     <= csr_write;
+            id_ex_mret          <= is_mret;
         end
     end
 
@@ -316,6 +342,7 @@ module core (
     reg         ex_exception_valid;
     reg [31:0]  ex_exception_cause;
     reg [31:0]  ex_exception_tval;
+    wire        ex_flush;
 
     reg             ex_mem_reg_write;
     reg             ex_mem_mem_write;
@@ -335,6 +362,7 @@ module core (
     reg [31:0]      ex_mem_csr_rdata;
     reg [31:0]      ex_mem_csr_wdata;
     reg             ex_mem_csr_write;
+    reg             ex_mem_mret;
 
     assign mem_result_ready = (ex_mem_reg_src != REG_SRC_MEM);
     assign ex_mem_reg_wdata1 =
@@ -342,34 +370,32 @@ module core (
         // (ex_mem_reg_src == REG_SRC_MEM) ? ex_mem_lsu_load_data :
         (ex_mem_reg_src == REG_SRC_PC4) ? ex_mem_pc + 4 :
         (ex_mem_reg_src == REG_SRC_IMM) ? ex_mem_imm_extend :
-        (ex_mem_reg_src == REG_SRC_CSR) ? ex_mem_csr_rdata:
+        (ex_mem_reg_src == REG_SRC_CSR) ? ex_mem_csr_rdata :
         32'h0;
     assign branch_taken = bru_branch_taken && id_ex_valid && !ex_exception_valid;
     assign bru_addr_unaligned = bru_branch_taken && ((bru_target_addr[1:0]) != 2'h0);
+    assign ex_flush = trap_flush;
 
     wire        csr_write;
     wire        csr_we;
     wire [31:0] csr_wdata;
-    wire        csr_irq_timer, csr_irq_software, csr_irq_external;
     wire [31:0] csr_mstatus, csr_mie, csr_mip, csr_mtvec, csr_mepc;
     wire        csr_addr_legal;
     wire [31:0] csr_rdata;
     wire [11:0] csr_addr;
     wire [11:0] csr_raddr, csr_waddr;
     wire [31:0] ex_csr_wdata;
-    wire [1:0]  csr_rdata_foward_src;
+    wire [1:0]  csr_rdata_forward_src;
     wire [31:0] ex_csr_rdata;
     wire [31:0] ex_csr_wdata_mask;
 
     assign csr_raddr = id_ex_csr_addr;
     assign ex_csr_rdata =
-        (csr_rdata_foward_src == EX_FWD_SRC_MEM) ? ex_mem_csr_wdata :
-        (csr_rdata_foward_src == EX_FWD_SRC_WB) ? csr_wdata :
+        (csr_rdata_forward_src == EX_FWD_SRC_MEM) ? ex_mem_csr_wdata :
+        (csr_rdata_forward_src == EX_FWD_SRC_WB) ? csr_wdata :
         csr_rdata;
-    assign csr_irq_timer    = 1'b0;
-    assign csr_irq_software = 1'b0;
-    assign csr_irq_external = 1'b0;
-    assign ex_csr_wdata_mask = 
+
+    assign ex_csr_wdata_mask =
         (csr_raddr == CSR_ADDR_MSTATUS) ? ((ex_csr_wdata & MSTATUS_WMASK) | MSTATUS_FIXED) :
         (csr_raddr == CSR_ADDR_MIE) ? (ex_csr_wdata & MIE_WMASK) :
         (csr_raddr == CSR_ADDR_MTVEC) ? (ex_csr_wdata & MTVEC_WMASK) :
@@ -404,9 +430,14 @@ module core (
         .we(csr_we),
         .waddr(csr_waddr),
         .wdata(csr_wdata),
-        .irq_timer(csr_irq_timer),
-        .irq_software(csr_irq_software),
-        .irq_external(csr_irq_external),
+        .irq_timer(irq_timer),
+        .irq_software(irq_software),
+        .irq_external(irq_external),
+        .trap_valid(trap_valid),
+        .mret_valid(mret_valid),
+        .trap_mepc(trap_mepc),
+        .trap_mcause(trap_mcause),
+        .trap_mtval(trap_mtval),
         .mstatus(csr_mstatus),
         .mie(csr_mie),
         .mip(csr_mip),
@@ -419,7 +450,7 @@ module core (
         .imm(id_ex_imm_extend),
         .funct3(id_ex_funct3),
         .csr_rdata(ex_csr_rdata),
-        .csr_wdata(ex_csr_wdata) 
+        .csr_wdata(ex_csr_wdata)
     );
 
     branch_unit u_bru (
@@ -448,7 +479,7 @@ module core (
         .mem_wb_csr_write(mem_wb_csr_write && mem_wb_valid && !mem_wb_exception_valid),
         .reg_rdata1_forward_src(reg_rdata1_forward_src),
         .reg_rdata2_forward_src(reg_rdata2_forward_src),
-        .csr_rdata_forward_src(csr_rdata_foward_src)
+        .csr_rdata_forward_src(csr_rdata_forward_src)
     );
 
     assign ex_reg_rdata1 =
@@ -520,6 +551,28 @@ module core (
             ex_mem_csr_rdata        <= 32'h0;
             ex_mem_csr_wdata        <= 32'h0;
             ex_mem_csr_write        <= 1'h0;
+            ex_mem_mret             <= 1'h0;
+        end
+        else if (ex_flush) begin
+            ex_mem_reg_write        <= 1'h0;
+            ex_mem_mem_write        <= 1'h0;
+            ex_mem_reg_src          <= 3'h0;
+            ex_mem_rd1              <= 5'h0;
+            ex_mem_alu_result       <= 32'h0;
+            ex_mem_funct3           <= 3'h0;
+            ex_mem_reg_rdata1       <= 32'h0;
+            ex_mem_reg_rdata2       <= 32'h0;
+            ex_mem_imm_extend       <= 32'h0;
+            ex_mem_pc               <= 32'h0;
+            ex_mem_valid            <= 1'h0;
+            ex_mem_exception_valid  <= 1'h0;
+            ex_mem_exception_cause  <= 32'h0;
+            ex_mem_exception_tval   <= 32'h0;
+            ex_mem_csr_addr         <= 12'h0;
+            ex_mem_csr_rdata        <= 32'h0;
+            ex_mem_csr_wdata        <= 32'h0;
+            ex_mem_csr_write        <= 1'h0;
+            ex_mem_mret             <= 1'h0;            
         end
         else begin
             ex_mem_reg_write        <= id_ex_reg_write;
@@ -540,6 +593,7 @@ module core (
             ex_mem_csr_rdata        <= ex_csr_rdata;
             ex_mem_csr_wdata        <= ex_csr_wdata_mask;
             ex_mem_csr_write        <= ex_csr_write_effective;
+            ex_mem_mret             <= id_ex_mret;
         end
     end
 
@@ -551,6 +605,7 @@ module core (
     reg             mem_exception_valid;
     reg [31:0]      mem_exception_cause;
     reg [31:0]      mem_exception_tval;
+    wire            mem_flush;
 
     reg [31:0]      mem_wb_lsu_load_data;
     reg             mem_wb_reg_write;
@@ -568,13 +623,15 @@ module core (
     reg [31:0]      mem_wb_csr_rdata;
     reg [31:0]      mem_wb_csr_wdata;
     reg             mem_wb_csr_write;
+    reg             mem_wb_mret;
 
     assign lsu_addr_offset  = ex_mem_alu_result[1:0];
     assign lsu_store_data   = ex_mem_reg_rdata2;
-    assign dmem_we          = rstn && ex_mem_mem_write && ex_mem_valid && !mem_exception_valid && !wb_exception_pending;
+    assign dmem_we          = rstn && ex_mem_mem_write && ex_mem_valid && !mem_exception_valid && !mem_flush;
     assign dmem_addr        = ex_mem_alu_result;
     assign mem_is_load      = (ex_mem_reg_src == REG_SRC_MEM);
     assign mem_is_store     = ex_mem_mem_write;
+    assign mem_flush        = trap_flush;
 
     load_store_unit u_lsu(
         .funct3(ex_mem_funct3),
@@ -645,6 +702,26 @@ module core (
             mem_wb_csr_rdata        <= 32'h0;
             mem_wb_csr_wdata        <= 32'h0;
             mem_wb_csr_write        <= 1'h0;
+            mem_wb_mret             <= 1'h0;
+        end
+        else if (mem_flush) begin
+            mem_wb_lsu_load_data    <= 32'h0;
+            mem_wb_reg_write        <= 1'h0;
+            mem_wb_reg_src          <= 3'h0;
+            mem_wb_rd1              <= 5'h0;
+            mem_wb_alu_result       <= 32'h0;
+            mem_wb_reg_rdata1       <= 32'h0;
+            mem_wb_imm_extend       <= 32'h0;
+            mem_wb_pc               <= 32'h0;
+            mem_wb_valid            <= 1'h0;
+            mem_wb_exception_valid  <= 1'h0;
+            mem_wb_exception_cause  <= 32'h0;
+            mem_wb_exception_tval   <= 32'h0;
+            mem_wb_csr_addr         <= 12'h0;
+            mem_wb_csr_rdata        <= 32'h0;
+            mem_wb_csr_wdata        <= 32'h0;
+            mem_wb_csr_write        <= 1'h0;
+            mem_wb_mret             <= 1'h0;
         end
         else begin
             mem_wb_lsu_load_data    <= lsu_load_data;
@@ -663,6 +740,7 @@ module core (
             mem_wb_csr_rdata        <= ex_mem_csr_rdata;
             mem_wb_csr_wdata        <= ex_mem_csr_wdata;
             mem_wb_csr_write        <= ex_mem_csr_write;
+            mem_wb_mret             <= ex_mem_mret;
         end
     end
 
@@ -670,11 +748,12 @@ module core (
     wire        reg_we;
     wire [4:0]  reg_waddr1;
     wire [31:0] reg_wdata1;
-    wire        wb_exception_pending; // 临时解决问题
+    // wire        wb_exception_pending; // 临时解决问题
+    wire        mret_valid;
 
     // reg写回本身就要消耗一个周期，这里必须使用组合逻辑
-    assign wb_exception_pending = mem_wb_valid && mem_wb_exception_valid;
-    assign reg_we     = rstn && mem_wb_reg_write && mem_wb_valid && !mem_wb_exception_valid;
+    // assign wb_exception_pending = mem_wb_valid && mem_wb_exception_valid;
+    assign reg_we     = rstn && mem_wb_reg_write && mem_wb_valid && !mem_wb_exception_valid && !mret_valid;
     assign reg_waddr1 = mem_wb_rd1;
     assign reg_wdata1 =
         (mem_wb_reg_src == REG_SRC_ALU) ? mem_wb_alu_result :
@@ -683,8 +762,54 @@ module core (
         (mem_wb_reg_src == REG_SRC_IMM) ? mem_wb_imm_extend :
         (mem_wb_reg_src == REG_SRC_CSR) ? mem_wb_csr_rdata :
         32'h0;
-    assign csr_we = rstn && mem_wb_csr_write && mem_wb_valid && !mem_wb_exception_valid;
+    assign csr_we = rstn && mem_wb_csr_write && mem_wb_valid && !mem_wb_exception_valid && !mret_valid;
     assign csr_waddr = mem_wb_csr_addr;
     assign csr_wdata = mem_wb_csr_wdata;
+
+    wire [31:0] interrupt_cause;
+    wire [31:0] irq_resume_pc;
+    wire interrupt_valid;
+    wire csr_irq_replay;
+
+    trap_control_unit u_trap_control_unit(
+        .rstn(rstn),
+        .mem_wb_valid(mem_wb_valid),
+        .mem_wb_exception_valid(mem_wb_exception_valid),
+        .mem_wb_csr_write(mem_wb_csr_write),
+        .mem_wb_mret(mem_wb_mret),
+        .mtvec(csr_mtvec),
+        .mepc(csr_mepc),
+        .mstatus(csr_mstatus),
+        .mie(csr_mie),
+        .mip(csr_mip),
+        .irq_resume_pc(irq_resume_pc),
+        .trap_valid(trap_valid),
+        .mret_valid(mret_valid),
+        .interrupt_valid(interrupt_valid),
+        .interrupt_cause(interrupt_cause),
+        .csr_irq_replay(csr_irq_replay),
+        .redirect_valid(redirect_valid),
+        .redirect_addr(redirect_addr),
+        .trap_flush(trap_flush)
+    );
+
+    wire trap_valid;
+    wire [31:0] trap_mepc;
+    wire [31:0] trap_mcause;
+    wire [31:0] trap_mtval;
+    wire redirect_valid;
+    wire [31:0] redirect_addr;
+    wire trap_flush;
+
+    assign trap_mepc = interrupt_valid ? irq_resume_pc : mem_wb_pc;
+    assign trap_mcause = interrupt_valid ? interrupt_cause : mem_wb_exception_cause;
+    assign trap_mtval = interrupt_valid ? 32'h0 : mem_wb_exception_tval;
+
+    assign irq_resume_pc = 
+        ex_mem_valid ? ex_mem_pc :
+        id_ex_valid ? id_ex_pc :
+        if_id_valid ? if_id_pc :
+        pc_current;
+
 
 endmodule

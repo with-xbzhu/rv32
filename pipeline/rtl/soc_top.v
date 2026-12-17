@@ -1,6 +1,9 @@
 module soc_top (
     input wire clk,
-    input wire rstn
+    input wire rstn,
+    input wire irq_timer, 
+    input wire csr_irq_software, 
+    input wire csr_irq_external
 );
 
     // core <---> imem
@@ -27,7 +30,10 @@ module soc_top (
         .dmem_addr(dmem_addr),
         .dmem_wdata(dmem_wdata),
         .dmem_rdata(dmem_rdata),
-        .dmem_addr_oob(dmem_addr_oob)
+        .dmem_addr_oob(dmem_addr_oob),
+        .irq_timer(irq_timer),
+        .csr_irq_software(csr_irq_software),
+        .csr_irq_external(csr_irq_external)
     );
 
     instr_memory #(

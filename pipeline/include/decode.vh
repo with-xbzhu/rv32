@@ -10,11 +10,11 @@ localparam [6:0]
     OP_J     = 7'h6f,
     OP_SYSTEM = 7'h73;
 
-localparam 
+localparam
     ALU_SRC1_RS1 = 1'h0,
     ALU_SRC1_PC  = 1'h1;
 
-localparam 
+localparam
     ALU_SRC2_RS2 = 1'h0,
     ALU_SRC2_IMM = 1'h1;
 
@@ -24,3 +24,8 @@ localparam [2:0]
     REG_SRC_PC4 = 3'h2,
     REG_SRC_IMM = 3'h3,
     REG_SRC_CSR = 3'h4;
+
+localparam [31:0]
+    INSTR_ECALL  = 32'h0000_0073,
+    INSTR_EBREAK = 32'h0010_0073,
+    INSTR_MRET   = 32'h3020_0073;

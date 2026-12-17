@@ -9,19 +9,22 @@ module decode (
     output reg instr_legal,
     output reg rs1_used,
     output reg rs2_used,
-    output reg csr_write
+    output reg csr_write,
+    output reg is_ecall,
+    output reg is_ebreak,
+    output reg is_mret
 );
 
     `include "../include/alu.vh"
     `include "../include/decode.vh"
     `include "../include/csr.vh"
 
-    wire [6:0] opcode   = instr[6:0];
-    wire [2:0] funct3   = instr[14:12];
-    wire [6:0] funct7   = instr[31:25];
-    wire [4:0] rd       = instr[11:7];
-    wire [4:0] rs1      = instr[19:15];
-    wire [4:0] imm_csr  = instr[19:15];
+    wire [6:0] opcode  = instr[6:0];
+    wire [2:0] funct3  = instr[14:12];
+    wire [6:0] funct7  = instr[31:25];
+    wire [4:0] rd      = instr[11:7];
+    wire [4:0] rs1     = instr[19:15];
+    wire [4:0] imm_csr = instr[19:15];
 
     always@(*) begin
         reg_write = 1'h0; 
@@ -33,6 +36,9 @@ module decode (
         alu_src2  = ALU_SRC2_RS2;   // 0:rs2, 1:imm
         reg_src   = REG_SRC_ALU;    // 0:alu_result, 1:memory, 2:pc+4, 3:imm
         csr_write = 1'h0;
+        is_ecall  = 1'h0;
+        is_ebreak = 1'h0;
+        is_mret   = 1'h0;
 
         case(opcode)
 
@@ -161,27 +167,36 @@ module decode (
                 alu_src2  = ALU_SRC2_RS2;  // x
                 reg_src   = REG_SRC_PC4; 
                 alu_ctrl  = ALU_UNUSED;
-                csr_write = 1'h0;
             end
 
             OP_SYSTEM: begin
-                reg_write = (rd != 5'h0);
-                mem_write = 1'h0;
-                rs1_used  = !funct3[2];
-                rs2_used  = 1'h0;
-                alu_src1  = ALU_SRC1_RS1;  // x
-                alu_src2  = ALU_SRC2_RS2;  // x
-                reg_src   = REG_SRC_CSR; 
-                alu_ctrl  = ALU_UNUSED;
-                case(funct3)
-                    CSR_OP_CSRRW    : csr_write = 1'h1;
-                    CSR_OP_CSRRS    : csr_write = (rs1 != 5'h0);
-                    CSR_OP_CSRRC    : csr_write = (rs1 != 5'h0);
-                    CSR_OP_CSRRWI   : csr_write = 1'h1;
-                    CSR_OP_CSRRSI   : csr_write = (imm_csr != 5'h0);
-                    CSR_OP_CSRRCI   : csr_write = (imm_csr != 5'h0);
-                    default         : csr_write = 1'h0;
-                endcase
+                if (funct3 == 3'h0) begin
+                    case (instr)
+                        INSTR_ECALL:  is_ecall  = 1'h1;
+                        INSTR_EBREAK: is_ebreak = 1'h1;
+                        INSTR_MRET:   is_mret   = 1'h1;
+                        default: ;
+                    endcase
+                end
+                else begin
+                    reg_write = (rd != 5'h0);
+                    mem_write = 1'h0;
+                    rs1_used  = !funct3[2];
+                    rs2_used  = 1'h0;
+                    alu_src1  = ALU_SRC1_RS1; // x
+                    alu_src2  = ALU_SRC2_RS2; // x
+                    reg_src   = REG_SRC_CSR;
+                    alu_ctrl  = ALU_UNUSED;
+                    case(funct3)
+                        CSR_OP_CSRRW  : csr_write = 1'h1;
+                        CSR_OP_CSRRS  : csr_write = (rs1 != 5'h0);
+                        CSR_OP_CSRRC  : csr_write = (rs1 != 5'h0);
+                        CSR_OP_CSRRWI : csr_write = 1'h1;
+                        CSR_OP_CSRRSI : csr_write = (imm_csr != 5'h0);
+                        CSR_OP_CSRRCI : csr_write = (imm_csr != 5'h0);
+                        default       : csr_write = 1'h0;
+                    endcase
+                end
             end
 
             default: ;
@@ -233,7 +248,17 @@ module decode (
             end
             OP_JALR: instr_legal = (funct3 == 3'b000);
             OP_LUI, OP_AUIPC, OP_J: instr_legal = 1'h1;
-            OP_SYSTEM: instr_legal= ((funct3 != 3'b000) && (funct3 != 3'b100 ));
+            OP_SYSTEM: begin
+                if (funct3 == 3'b000) begin
+                    instr_legal =
+                        (instr == INSTR_ECALL)  ||
+                        (instr == INSTR_EBREAK) ||
+                        (instr == INSTR_MRET);
+                end
+                else if (funct3 != 3'b100) begin
+                    instr_legal = 1'h1;
+                end
+            end
             default: instr_legal = 1'h0;
         endcase
     end

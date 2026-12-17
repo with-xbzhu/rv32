@@ -8,3 +8,8 @@ localparam [31:0]
     EXC_STORE_ADDR_UNALIGNED = 32'd6,
     EXC_STORE_ACCESS_FAULT   = 32'd7,
     EXC_ECALL_M              = 32'd11;
+
+localparam [31:0]
+    IRQ_CAUSE_SOFTWARE = 32'h8000_0003,
+    IRQ_CAUSE_TIMER    = 32'h8000_0007,
+    IRQ_CAUSE_EXTERNAL = 32'h8000_000B;
