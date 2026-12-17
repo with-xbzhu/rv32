@@ -74,10 +74,5 @@ module trap_control_unit (
 
     // 全流水线flush
     assign trap_flush = redirect_valid;
-
-
     
-
-
-
 endmodule
