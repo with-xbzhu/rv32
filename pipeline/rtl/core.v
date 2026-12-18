@@ -2,16 +2,17 @@ module core (
     input wire          clk,
     input wire          rstn,
     // imem
-    output wire [31:0]  imem_addr,
-    input wire [31:0]   imem_rdata,
-    input wire          imem_addr_oob,
+    output wire [31:0]  instr_addr,
+    input wire [31:0]   instr_rdata,
+    input wire          instr_addr_oob,
     // dmem
-    output wire         dmem_we,
-    output wire [3:0]   dmem_wmask,
-    output wire [31:0]  dmem_addr,
-    output wire [31:0]  dmem_wdata,
-    input wire [31:0]   dmem_rdata,
-    input wire          dmem_addr_oob,
+    output wire         data_req,
+    output wire         data_we,
+    output wire [3:0]   data_wmask,
+    output wire [31:0]  data_addr,
+    output wire [31:0]  data_wdata,
+    input wire [31:0]   data_rdata,
+    input wire          data_error,
     // irq
     input wire irq_timer, 
     input wire irq_software, 
@@ -28,7 +29,7 @@ module core (
     wire        if_flush;
     wire        pc_en;
     wire        if_stall;
-    wire        imem_addr_unaligned;
+    wire        instr_addr_unaligned;
     reg [31:0]  pc_current, pc_next;
     reg         if_exception_valid;
     reg [31:0]  if_exception_cause;
@@ -41,8 +42,8 @@ module core (
     reg [31:0]  if_id_exception_cause;
     reg [31:0]  if_id_exception_tval;
 
-    assign imem_addr_unaligned = (pc_current[1:0] != 2'h0);
-    assign imem_addr           = pc_current;
+    assign instr_addr_unaligned = (pc_current[1:0] != 2'h0);
+    assign instr_addr           = pc_current;
     // assign pc_en            = !load_use_hazard || branch_taken;
     assign pc_en               = redirect_valid || branch_taken || !if_stall; // 需要分析
     assign if_flush            = branch_taken || trap_flush ;
@@ -76,7 +77,7 @@ module core (
         if_exception_cause = 32'h0;
         if_exception_tval  = 32'h0;
         // imem地址越界
-        if (imem_addr_oob) begin
+        if (instr_addr_oob) begin
             if_exception_valid = 1'h1;
             if_exception_cause = EXC_INSTR_ACCESS_FAULT;
             if_exception_tval  = pc_current;
@@ -110,7 +111,7 @@ module core (
             if_id_exception_tval  <= if_id_exception_tval;
         end
         else begin
-            if_id_instr <= if_exception_valid ? 32'h0000_0013 : imem_rdata;
+            if_id_instr <= if_exception_valid ? 32'h0000_0013 : instr_rdata;
             if_id_pc    <= pc_current;
             if_id_valid <= 1'h1;
             if_id_exception_valid <= if_exception_valid;
@@ -600,7 +601,7 @@ module core (
     // ########## MEM ##########
     wire [1:0]      lsu_addr_offset;
     wire [31:0]     lsu_store_data, lsu_load_data;
-    wire            dmem_load_aligned, dmem_store_aligned; // to-do
+    wire            data_load_aligned, data_store_aligned; // to-do
     wire            mem_is_load, mem_is_store;
     reg             mem_exception_valid;
     reg [31:0]      mem_exception_cause;
@@ -627,22 +628,24 @@ module core (
 
     assign lsu_addr_offset  = ex_mem_alu_result[1:0];
     assign lsu_store_data   = ex_mem_reg_rdata2;
-    assign dmem_we          = rstn && ex_mem_mem_write && ex_mem_valid && !mem_exception_valid && !mem_flush;
-    assign dmem_addr        = ex_mem_alu_result;
+    // assign data_we          = rstn && ex_mem_mem_write && ex_mem_valid && !mem_exception_valid && !mem_flush;
+    assign data_we          = mem_is_store;
+    assign data_addr        = ex_mem_alu_result;
     assign mem_is_load      = (ex_mem_reg_src == REG_SRC_MEM);
     assign mem_is_store     = ex_mem_mem_write;
     assign mem_flush        = trap_flush;
+    assign data_req         = rstn && ex_mem_valid && !ex_mem_exception_valid && !trap_flush && ((mem_is_load && data_load_aligned) || (mem_is_store && data_store_aligned));
 
     load_store_unit u_lsu(
         .funct3(ex_mem_funct3),
         .addr_offset(lsu_addr_offset),
         .store_data(lsu_store_data),
-        .mem_wdata(dmem_wdata),
-        .wmask(dmem_wmask),
-        .mem_rdata(dmem_rdata),
+        .mem_wdata(data_wdata),
+        .wmask(data_wmask),
+        .mem_rdata(data_rdata),
         .load_data(lsu_load_data),
-        .load_aligned(dmem_load_aligned),
-        .store_aligned(dmem_store_aligned)
+        .load_aligned(data_load_aligned),
+        .store_aligned(data_store_aligned)
     );
 
     // 异常检测
@@ -658,27 +661,27 @@ module core (
             end
             else if (mem_is_load) begin
                 // 假设地址未对齐优先级高于读写地址错误
-                if (!dmem_load_aligned) begin
+                if (!data_load_aligned) begin
                     mem_exception_valid = 1'h1;
                     mem_exception_cause = EXC_LOAD_ADDR_UNALIGNED;
-                    mem_exception_tval  = dmem_addr;
+                    mem_exception_tval  = data_addr;
                 end
-                else if (dmem_addr_oob) begin
+                else if (data_req && data_error) begin
                     mem_exception_valid = 1'h1;
                     mem_exception_cause = EXC_LOAD_ACCESS_FAULT;
-                    mem_exception_tval  = dmem_addr;
+                    mem_exception_tval  = data_addr;
                 end
             end
             else if (mem_is_store) begin
-                if (!dmem_store_aligned) begin
+                if (!data_store_aligned) begin
                     mem_exception_valid = 1'h1;
                     mem_exception_cause = EXC_STORE_ADDR_UNALIGNED;
-                    mem_exception_tval  = dmem_addr;
+                    mem_exception_tval  = data_addr;
                 end
-                else if (dmem_addr_oob) begin
+                else if (data_req && data_error) begin
                     mem_exception_valid = 1'h1;
                     mem_exception_cause = EXC_STORE_ACCESS_FAULT;
-                    mem_exception_tval  = dmem_addr;
+                    mem_exception_tval  = data_addr;
                 end
             end
         end

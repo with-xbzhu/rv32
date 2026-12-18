@@ -1,0 +1,3 @@
+localparam [31:0]
+    UART_ADDR_TXDATA    = 32'h0000_0000,
+    UART_ADDR_STATUS    = 32'h0000_0004;
