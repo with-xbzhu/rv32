@@ -15,7 +15,9 @@ module uart #(
 );
     // uart是8位的，因此写入tx只有低8位有效，高位不用管
 
-    `include "../include/uart.vh"
+    localparam [31:0]
+        UART_ADDR_TXDATA    = 32'h0000_0000,
+        UART_ADDR_STATUS    = 32'h0000_0004;
 
     localparam BAUD_DIV = CLK_FREQ / BAUD_RATE;
 

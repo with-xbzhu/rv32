@@ -1,4 +1,12 @@
-module soc_top (
+`include "soc_config.vh"
+
+module soc_top #(
+    parameter        SOC_CLK_FREQ_HZ    = `SOC_CLK_FREQ_HZ,
+    parameter        IMEM_SIZE_BYTES    = `IMEM_SIZE_BYTES,
+    parameter        DMEM_SIZE_BYTES    = `DMEM_SIZE_BYTES,
+    parameter        UART_BAUD_RATE     = `UART_BAUD_RATE,
+    parameter [31:0] SOC_RESET_ADDR     = `SOC_RESET_ADDR
+)(
     input wire  clk,
     input wire  rstn,
     input wire  irq_software, 
@@ -24,13 +32,13 @@ module soc_top (
     wire        irq_timer;
 
     // data_bus <---> data_memory
-    wire        ram_req;
-    wire [31:0] ram_addr;
-    wire        ram_we;
-    wire [3:0]  ram_wmask;
-    wire [31:0] ram_wdata;
-    wire [31:0] ram_rdata;
-    wire        ram_error;
+    wire        dmem_req;
+    wire [31:0] dmem_addr;
+    wire        dmem_we;
+    wire [3:0]  dmem_wmask;
+    wire [31:0] dmem_wdata;
+    wire [31:0] dmem_rdata;
+    wire        dmem_error;
 
     // data_bus <---> timer
     wire        timer_req;
@@ -50,7 +58,9 @@ module soc_top (
     wire [31:0] uart_rdata;
     wire        uart_error;
 
-    core u_core (
+    rv32_core #(
+        .RESET_ADDR(SOC_RESET_ADDR)
+    ) u_core (
         .clk(clk),
         .rstn(rstn),
         .instr_addr(imem_addr),
@@ -68,15 +78,15 @@ module soc_top (
         .irq_external(irq_external)
     );
 
-    instr_memory #(
-        .ADDR_WIDTH(14)
+    instr_mem #(
+        .SIZE_BYTES(IMEM_SIZE_BYTES)
     ) u_imem (
         .addr(imem_addr),
         .rdata(imem_rdata),
         .addr_oob(imem_addr_oob)
     );
 
-    data_bus u_data_bus(
+    data_interconnect u_data_interconnect(
         .req(data_req),
         .we(data_we),
         .addr(data_addr),
@@ -84,13 +94,13 @@ module soc_top (
         .wmask(data_wmask),
         .rdata(data_rdata),
         .error(data_error),
-        .ram_req(ram_req),
-        .ram_we(ram_we),
-        .ram_addr(ram_addr),
-        .ram_wdata(ram_wdata),
-        .ram_wmask(ram_wmask),
-        .ram_rdata(ram_rdata),
-        .ram_error(ram_error),
+        .dmem_req(dmem_req),
+        .dmem_we(dmem_we),
+        .dmem_addr(dmem_addr),
+        .dmem_wdata(dmem_wdata),
+        .dmem_wmask(dmem_wmask),
+        .dmem_rdata(dmem_rdata),
+        .dmem_error(dmem_error),
         .timer_req(timer_req),
         .timer_we(timer_we),
         .timer_addr(timer_addr),
@@ -107,21 +117,21 @@ module soc_top (
         .uart_error(uart_error)
     );
 
-    data_memory #(
-        .ADDR_WIDTH(14)
+    data_mem #(
+        .SIZE_BYTES(DMEM_SIZE_BYTES)
     ) u_dmem (
         .clk(clk),
         .rstn(rstn),
-        .req(ram_req),
-        .we(ram_we),
-        .wmask(ram_wmask),
-        .addr(ram_addr),
-        .wdata(ram_wdata),
-        .rdata(ram_rdata),
-        .error(ram_error)
+        .req(dmem_req),
+        .we(dmem_we),
+        .wmask(dmem_wmask),
+        .addr(dmem_addr),
+        .wdata(dmem_wdata),
+        .rdata(dmem_rdata),
+        .error(dmem_error)
     );
     
-    timer u_timer(
+    machine_timer u_machine_timer(
         .clk(clk),
         .rstn(rstn),
         .req(timer_req),
@@ -135,8 +145,8 @@ module soc_top (
     );
 
     uart # (
-        .CLK_FREQ(50_000_000),
-        .BAUD_RATE(115200)
+        .CLK_FREQ(SOC_CLK_FREQ_HZ),
+        .BAUD_RATE(UART_BAUD_RATE)
     ) u_uart(
         .clk(clk),
         .rstn(rstn),

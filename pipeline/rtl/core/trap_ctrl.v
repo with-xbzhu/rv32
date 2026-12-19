@@ -1,4 +1,4 @@
-module trap_control_unit (
+module trap_ctrl(
     input wire rstn,
     input wire mem_wb_valid,
     input wire mem_wb_exception_valid,
@@ -27,7 +27,7 @@ module trap_control_unit (
     output wire trap_flush
 );
 
-    `include "../include/exception.vh"
+    `include "trap.vh"
 
     wire exception_valid;
     wire irq_pending_external, irq_pending_timer, irq_pending_software;
@@ -74,5 +74,5 @@ module trap_control_unit (
 
     // 全流水线flush
     assign trap_flush = redirect_valid;
-    
+
 endmodule

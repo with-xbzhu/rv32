@@ -1,6 +1,4 @@
-`include "../include/bus.vh"
-
-module timer(
+module machine_timer(
     input wire          clk,
     input wire          rstn,
     input wire          req,
@@ -16,6 +14,12 @@ module timer(
     // timer在触发中断后不清空mtime继续递增，直到软件发出请求修改mtime
     // 不考虑溢出处理,因为64bit在目前主流频率下几乎不可能溢出
 
+    localparam [31:0]
+        TIMER_ADDR_MTIMECMP_LOW  = 32'h0000_4000,
+        TIMER_ADDR_MTIMECMP_HIGH = 32'h0000_4004,
+        TIMER_ADDR_MTIME_LOW     = 32'h0000_BFF8,
+        TIMER_ADDR_MTIME_HIGH    = 32'h0000_BFFC;
+
     reg [63:0] mtimecmp;
     reg [63:0] mtime;
     wire [31:0] addr_word;
@@ -30,10 +34,10 @@ module timer(
 
     // 地址已由LSU处理为字地址+mask
     assign addr_word         = {addr[31:2], 2'b0};
-    assign sel_mtimecmp_high = (addr_word == `TIMER_ADDR_MTIMECMP_HIGH);
-    assign sel_mtimecmp_low  = (addr_word == `TIMER_ADDR_MTIMECMP_LOW);
-    assign sel_mtime_high    = (addr_word == `TIMER_ADDR_MTIME_HIGH);
-    assign sel_mtime_low     = (addr_word == `TIMER_ADDR_MTIME_LOW);
+    assign sel_mtimecmp_high = (addr_word == TIMER_ADDR_MTIMECMP_HIGH);
+    assign sel_mtimecmp_low  = (addr_word == TIMER_ADDR_MTIMECMP_LOW);
+    assign sel_mtime_high    = (addr_word == TIMER_ADDR_MTIME_HIGH);
+    assign sel_mtime_low     = (addr_word == TIMER_ADDR_MTIME_LOW);
     assign addr_legal        = sel_mtimecmp_high || sel_mtimecmp_low || sel_mtime_high || sel_mtime_low;
     assign write_fire        = req && we && addr_legal && rstn;
     assign read_fire         = req && !we && addr_legal && rstn;

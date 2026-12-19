@@ -1,4 +1,4 @@
-module csr_execute_unit(
+module csr_alu(
     input wire [31:0] reg_rdata1,
     input wire [31:0] imm,
     input wire [2:0] funct3,
@@ -6,7 +6,7 @@ module csr_execute_unit(
     output reg [31:0] csr_wdata
 );
 
-    `include "../include/csr.vh"
+    `include "csr.vh"
 
     always @(*) begin
         csr_wdata = csr_rdata;

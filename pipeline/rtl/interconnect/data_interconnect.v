@@ -1,6 +1,6 @@
-`include "../include/bus.vh"
+`include "addr_map.vh"
 
-module data_bus(
+module data_interconnect(
     // master interface
     input wire          req,
     input wire          we,
@@ -10,13 +10,13 @@ module data_bus(
     output reg [31:0]   rdata,
     output reg          error,
     // RAM interface
-    output wire         ram_req,
-    output wire         ram_we,
-    output wire [31:0]  ram_addr,
-    output wire [31:0]  ram_wdata,
-    output wire [3:0]   ram_wmask,
-    input wire [31:0]   ram_rdata,
-    input wire          ram_error,
+    output wire         dmem_req,
+    output wire         dmem_we,
+    output wire [31:0]  dmem_addr,
+    output wire [31:0]  dmem_wdata,
+    output wire [3:0]   dmem_wmask,
+    input wire [31:0]   dmem_rdata,
+    input wire          dmem_error,
     // timer interface
     output wire         timer_req,
     output wire         timer_we,
@@ -35,33 +35,33 @@ module data_bus(
     input wire          uart_error
 );
 
-    wire ram_hit;
+    wire dmem_hit;
     wire timer_hit;
     wire uart_hit;
 
     // address decode
-    assign ram_hit      = ((addr & `ADDR_MASK_RAM) == `BASE_ADDR_RAM);
-    assign timer_hit    = ((addr & `ADDR_MASK_TIMER) == `BASE_ADDR_TIMER);
-    assign uart_hit     = ((addr & `ADDR_MASK_UART) == `BASE_ADDR_UART);
+    assign dmem_hit     = ((addr & `DMEM_ADDR_MASK) == `DMEM_ADDR_BASE);
+    assign timer_hit    = ((addr & `TIMER_ADDR_MASK) == `TIMER_ADDR_BASE);
+    assign uart_hit     = ((addr & `UART_ADDR_MASK) == `UART_ADDR_BASE);
 
     // request routing
-    assign ram_req      = req && ram_hit;
+    assign dmem_req     = req && dmem_hit;
     assign timer_req    = req && timer_hit;
     assign uart_req     = req && uart_hit;
 
     // write/read enable
-    assign ram_we       = we;
+    assign dmem_we      = we;
     assign timer_we     = we;
     assign uart_we      = we;
 
     // local address
-    assign ram_addr     = addr - `BASE_ADDR_RAM;
-    assign timer_addr   = addr - `BASE_ADDR_TIMER;
-    assign uart_addr    = addr - `BASE_ADDR_UART;
+    assign dmem_addr    = addr - `DMEM_ADDR_BASE;
+    assign timer_addr   = addr - `TIMER_ADDR_BASE;
+    assign uart_addr    = addr - `UART_ADDR_BASE;
 
     // wdata routing
-    assign ram_wdata    = wdata;
-    assign ram_wmask    = wmask;
+    assign dmem_wdata   = wdata;
+    assign dmem_wmask   = wmask;
     assign timer_wdata  = wdata;
     assign timer_wmask  = wmask;
     assign uart_wdata   = wdata;
@@ -72,9 +72,9 @@ module data_bus(
         rdata = 32'h0;
         error = 1'h0;
         if (req) begin
-            if (ram_hit) begin
-                rdata = ram_rdata;
-                error = ram_error;
+            if (dmem_hit) begin
+                rdata = dmem_rdata;
+                error = dmem_error;
             end
             else if (timer_hit) begin
                 rdata = timer_rdata;
