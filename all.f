@@ -11,8 +11,9 @@
 ./rtl/core/rv32_core.v
 ./rtl/core/trap_ctrl.v
 ./rtl/interconnect/data_interconnect.v
-./rtl/memory/data_mem.v
-./rtl/memory/instr_mem.v
+./rtl/interconnect/instr_interconnect.v
+./rtl/memory/boot_rom.v
+./rtl/memory/sram.v
 ./rtl/peripheral/machine_timer.v
 ./rtl/peripheral/uart.v
 ./rtl/soc_top.v

@@ -3,18 +3,19 @@ module rv32_core #(
 )(
     input wire          clk,
     input wire          rstn,
-    // imem
-    output wire [31:0]  instr_addr,
-    input wire [31:0]   instr_rdata,
-    input wire          instr_addr_oob,
-    // dmem
-    output wire         data_req,
-    output wire         data_we,
-    output wire [3:0]   data_wmask,
-    output wire [31:0]  data_addr,
-    output wire [31:0]  data_wdata,
-    input wire [31:0]   data_rdata,
-    input wire          data_error,
+    // ibus
+    output wire         ibus_req,
+    output wire [31:0]  ibus_addr,
+    input wire [31:0]   ibus_rdata,
+    input wire          ibus_error,
+    // dbus
+    output wire         dbus_req,
+    output wire         dbus_we,
+    output wire [3:0]   dbus_wmask,
+    output wire [31:0]  dbus_addr,
+    output wire [31:0]  dbus_wdata,
+    input wire [31:0]   dbus_rdata,
+    input wire          dbus_error,
     // irq
     input wire irq_timer, 
     input wire irq_software, 
@@ -27,10 +28,10 @@ module rv32_core #(
     `include "trap.vh"
 
     // ########## IF ##########
-    wire        if_flush;
     wire        pc_en;
+    wire        if_flush;
     wire        if_stall;
-    wire        instr_addr_unaligned;
+    wire        instr_addr_misaligned;
     reg [31:0]  pc_current, pc_next;
     reg         if_exception_valid;
     reg [31:0]  if_exception_cause;
@@ -43,12 +44,13 @@ module rv32_core #(
     reg [31:0]  if_id_exception_cause;
     reg [31:0]  if_id_exception_tval;
 
-    assign instr_addr_unaligned = (pc_current[1:0] != 2'h0);
-    assign instr_addr           = pc_current;
-    // assign pc_en            = !load_use_hazard || branch_taken;
-    assign pc_en               = redirect_valid || branch_taken || !if_stall; // 需要分析
-    assign if_flush            = branch_taken || trap_flush ;
-    assign if_stall            = load_use_hazard;
+    assign pc_en                = redirect_valid || branch_taken || !if_stall;
+    assign ibus_req             = rstn && !if_stall && !if_flush;
+    assign instr_addr_misaligned = (pc_current[1:0] != 2'h0);
+    assign ibus_addr            = pc_current;
+    // assign ibus_req            = !load_use_hazard || branch_taken;
+    assign if_flush             = branch_taken || trap_flush ;
+    assign if_stall             = load_use_hazard;
 
     always@(posedge clk or negedge rstn) begin
         if (!rstn) begin
@@ -77,9 +79,15 @@ module rv32_core #(
         if_exception_valid = 1'h0;
         if_exception_cause = 32'h0;
         if_exception_tval  = 32'h0;
-        // imem地址越界
-        if (instr_addr_oob) begin
-            if_exception_valid = 1'h1;
+
+        if (ibus_req && instr_addr_misaligned) begin
+            if_exception_valid = 1'b1;
+            if_exception_cause = EXC_INSTR_ADDR_UNALIGNED;
+            if_exception_tval  = pc_current;
+        end
+
+        else if (ibus_req && ibus_error) begin
+            if_exception_valid = 1'b1;
             if_exception_cause = EXC_INSTR_ACCESS_FAULT;
             if_exception_tval  = pc_current;
         end
@@ -112,7 +120,7 @@ module rv32_core #(
             if_id_exception_tval  <= if_id_exception_tval;
         end
         else begin
-            if_id_instr <= if_exception_valid ? 32'h0000_0013 : instr_rdata;
+            if_id_instr <= if_exception_valid ? 32'h0000_0013 : ibus_rdata;
             if_id_pc    <= pc_current;
             if_id_valid <= 1'h1;
             if_id_exception_valid <= if_exception_valid;
@@ -336,7 +344,7 @@ module rv32_core #(
     wire [31:0] ex_reg_rdata1, ex_reg_rdata2;
     wire        bru_branch_taken, branch_taken;
     wire [31:0] bru_target_addr;
-    wire        bru_addr_unaligned;
+    wire        bru_addr_misaligned;
     reg         ex_exception_valid;
     reg [31:0]  ex_exception_cause;
     reg [31:0]  ex_exception_tval;
@@ -371,7 +379,7 @@ module rv32_core #(
         (ex_mem_reg_src == REG_SRC_CSR) ? ex_mem_csr_rdata :
         32'h0;
     assign branch_taken = bru_branch_taken && id_ex_valid && !ex_exception_valid;
-    assign bru_addr_unaligned = bru_branch_taken && ((bru_target_addr[1:0]) != 2'h0);
+    assign bru_addr_misaligned = bru_branch_taken && ((bru_target_addr[1:0]) != 2'h0);
     assign ex_flush = trap_flush;
 
     wire        csr_write;
@@ -521,7 +529,7 @@ module rv32_core #(
                 ex_exception_cause = EXC_ILLEGAL_INSTR;
                 ex_exception_tval  = 32'h0;
             end
-            else if (bru_addr_unaligned) begin
+            else if (bru_addr_misaligned) begin
                 ex_exception_valid = 1'h1;
                 ex_exception_cause = EXC_INSTR_ADDR_UNALIGNED;
                 ex_exception_tval  = bru_target_addr;
@@ -625,21 +633,21 @@ module rv32_core #(
 
     assign lsu_addr_offset  = ex_mem_alu_result[1:0];
     assign lsu_store_data   = ex_mem_reg_rdata2;
-    // assign data_we          = rstn && ex_mem_mem_write && ex_mem_valid && !mem_exception_valid && !mem_flush;
-    assign data_we          = mem_is_store;
-    assign data_addr        = ex_mem_alu_result;
+    // assign dbus_we          = rstn && ex_mem_mem_write && ex_mem_valid && !mem_exception_valid && !mem_flush;
+    assign dbus_we          = mem_is_store;
+    assign dbus_addr        = ex_mem_alu_result;
     assign mem_is_load      = (ex_mem_reg_src == REG_SRC_MEM);
     assign mem_is_store     = ex_mem_mem_write;
     assign mem_flush        = trap_flush;
-    assign data_req         = rstn && ex_mem_valid && !ex_mem_exception_valid && !trap_flush && ((mem_is_load && data_load_aligned) || (mem_is_store && data_store_aligned));
+    assign dbus_req         = rstn && ex_mem_valid && !ex_mem_exception_valid && !trap_flush && ((mem_is_load && data_load_aligned) || (mem_is_store && data_store_aligned));
 
     lsu u_lsu(
         .funct3(ex_mem_funct3),
         .addr_offset(lsu_addr_offset),
         .store_data(lsu_store_data),
-        .mem_wdata(data_wdata),
-        .wmask(data_wmask),
-        .mem_rdata(data_rdata),
+        .mem_wdata(dbus_wdata),
+        .wmask(dbus_wmask),
+        .mem_rdata(dbus_rdata),
         .load_data(lsu_load_data),
         .load_aligned(data_load_aligned),
         .store_aligned(data_store_aligned)
@@ -661,24 +669,24 @@ module rv32_core #(
                 if (!data_load_aligned) begin
                     mem_exception_valid = 1'h1;
                     mem_exception_cause = EXC_LOAD_ADDR_UNALIGNED;
-                    mem_exception_tval  = data_addr;
+                    mem_exception_tval  = dbus_addr;
                 end
-                else if (data_req && data_error) begin
+                else if (dbus_req && dbus_error) begin
                     mem_exception_valid = 1'h1;
                     mem_exception_cause = EXC_LOAD_ACCESS_FAULT;
-                    mem_exception_tval  = data_addr;
+                    mem_exception_tval  = dbus_addr;
                 end
             end
             else if (mem_is_store) begin
                 if (!data_store_aligned) begin
                     mem_exception_valid = 1'h1;
                     mem_exception_cause = EXC_STORE_ADDR_UNALIGNED;
-                    mem_exception_tval  = data_addr;
+                    mem_exception_tval  = dbus_addr;
                 end
-                else if (data_req && data_error) begin
+                else if (dbus_req && dbus_error) begin
                     mem_exception_valid = 1'h1;
                     mem_exception_cause = EXC_STORE_ACCESS_FAULT;
-                    mem_exception_tval  = data_addr;
+                    mem_exception_tval  = dbus_addr;
                 end
             end
         end
