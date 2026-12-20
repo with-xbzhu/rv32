@@ -1,10 +1,10 @@
-module csr_file(
-    input wire clk,
-    input wire rstn,
+module csr_regfile(
+    input wire          clk,
+    input wire          rstn,
     // 读端口
-    input wire [11:0] raddr,
-    output reg [31:0] rdata,
-    output reg addr_legal,
+    input wire [11:0]   raddr,
+    output reg [31:0]   rdata,
+    output reg          addr_legal,
     // 写端口
     input wire we,
     input wire [11:0] waddr,

@@ -219,7 +219,7 @@ module rv32_core #(
         .is_mret(is_mret)
     );
 
-    gpr_file u_gpr_file(
+    regfile u_regfile(
         .clk(clk),
         .reg_we(reg_we),
         .raddr1(rs1),
@@ -427,7 +427,7 @@ module rv32_core #(
     assign csr_illegal_access =
         ex_is_csr && (!csr_addr_legal || (id_ex_csr_write && (id_ex_csr_addr[11:10] == 2'b11)));
 
-    csr_file u_csr_file (
+    csr_regfile u_csr_regfile (
         .clk(clk),
         .rstn(rstn),
         .raddr(csr_raddr),
@@ -641,7 +641,7 @@ module rv32_core #(
     assign mem_flush        = trap_flush;
     assign dbus_req         = rstn && ex_mem_valid && !ex_mem_exception_valid && !trap_flush && ((mem_is_load && data_load_aligned) || (mem_is_store && data_store_aligned));
 
-    lsu u_lsu(
+    load_store_unit u_lsu(
         .funct3(ex_mem_funct3),
         .addr_offset(lsu_addr_offset),
         .store_data(lsu_store_data),

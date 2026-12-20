@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate project-root all.f from RTL sources (Python 3, stdlib only)."""
+"""Generate project-root soc.f from RTL sources (Python 3, stdlib only)."""
 
 import argparse
 import sys
@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RTL_DIR = ROOT / "rtl"
 INCLUDE_DIR = ROOT / "include"
-OUTPUT = ROOT / "all.f"
+OUTPUT = ROOT / "soc.f"
 
 # Common HDL source extensions. Headers (.vh/.svh) are not standalone units.
 RTL_EXTENSIONS = {".v", ".sv", ".vhd", ".vhdl", ".vp", ".vlog", ".verilog"}
@@ -36,7 +36,7 @@ def source_order(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true",
-                        help="Check whether all.f is up to date without writing it.")
+                        help="Check whether soc.f is up to date without writing it.")
     parser.add_argument("--ext", action="append", default=[],
                         help="Add a source extension, for example --ext .vhp.")
     parser.add_argument("--first", action="append", default=[],
@@ -63,7 +63,7 @@ def main():
         key=source_order,
     )
     if not sources:
-        parser.error("No RTL sources found; existing all.f was not changed.")
+        parser.error("No RTL sources found; existing soc.f was not changed.")
 
     first = []
     for filename in args.first:
@@ -89,9 +89,9 @@ def main():
 
     if args.check:
         if previous != content:
-            print("all.f is missing or out of date.", file=sys.stderr)
+            print("soc.f is missing or out of date.", file=sys.stderr)
             return 1
-        print(f"all.f is up to date ({len(sources)} RTL sources).")
+        print(f"soc.f is up to date ({len(sources)} RTL sources).")
         return 0
 
     if previous != content:

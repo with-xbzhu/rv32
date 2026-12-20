@@ -1,12 +1,12 @@
-module gpr_file(
-    input wire clk,
-    input wire reg_we,
-    input wire [4:0] raddr1,
-    input wire [4:0] raddr2,
-    input wire [4:0] waddr1,
-    output wire [31:0] rdata1,
-    output wire [31:0] rdata2,
-    input wire [31:0] wdata1
+module regfile(
+    input wire          clk,
+    input wire          reg_we,
+    input wire [4:0]    raddr1,
+    input wire [4:0]    raddr2,
+    input wire [4:0]    waddr1,
+    output wire [31:0]  rdata1,
+    output wire [31:0]  rdata2,
+    input wire [31:0]   wdata1
 );
 
     reg [31:0] reg_files [31:0];

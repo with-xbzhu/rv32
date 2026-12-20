@@ -1,4 +1,4 @@
-module lsu(
+module load_store_unit(
     input wire [2:0] funct3,
     input wire [1:0] addr_offset,
     input wire [31:0] store_data,
