@@ -17,6 +17,334 @@ module rv32_core #(
     input wire [31:0]   dbus_rdata,
     input wire          dbus_error,
     // irq
+    input wire          irq_timer, 
+    input wire          irq_software, 
+    input wire          irq_external
+);
+
+    wire load_use_hazard;
+    wire branch_taken;
+    wire trap_redirect_valid;
+    wire [2:0] trap_redirect_src;
+    wire pc_en;
+    wire pc_redirect_valid;
+    wire pc_redirect_src;
+    reg [31:0] pc_redirect_addr;
+    wire if_id_stall;
+    wire if_id_flush;
+    wire id_ex_flush;
+    wire ex_mem_flush;
+    wire mem_wb_flush;
+    // ex
+    wire [1:0] ex_rs1_src;
+    wire [1:0] ex_rs2_src;
+    wire [1:0] ex_csr_src;
+    // id
+    wire id_rs1_src;
+    wire id_rs2_src;
+    wire ;
+    wire ;
+    wire ;
+    wire ;
+
+    // if/id pipeline register
+    wire [31:0]   if_id_instr;
+    wire [31:0]   if_id_pc;
+    wire          if_id_valid;
+    wire          if_id_exception_valid;
+    wire [31:0]   if_id_exception_cause;
+    wire [31:0]   if_id_exception_tval;
+
+    // id/ex pipeline register
+    wire [3:0]    id_ex_alu_ctrl;
+    wire          id_ex_reg_write;
+    wire          id_ex_mem_write;
+    wire [2:0]    id_ex_reg_src;
+    wire [4:0]    id_ex_rd1_addr;
+    wire [31:0]   id_ex_reg_rdata1;
+    wire [31:0]   id_ex_reg_rdata2;
+    wire [31:0]   id_ex_imm_extend;
+    wire          id_ex_alu_src1; id_ex_alu_src2;
+    wire [31:0]   id_ex_pc;
+    wire [2:0]    id_ex_funct3;
+    wire [4:0]    id_ex_rs1_addr; id_ex_rs2_addr;
+    wire [6:0]    id_ex_opcode;
+    wire          id_ex_valid;
+    wire [11:0]   id_ex_csr_addr;
+    wire          id_ex_csr_write;
+    wire          id_ex_is_mret
+    wire          id_ex_exception_valid;
+    wire [31:0]   id_ex_exception_cause;
+    wire [31:0]   id_ex_exception_tval;
+
+
+
+    controller u_controller(
+        .load_use_hazard(load_use_hazard),
+        .branch_taken(branch_taken),
+        .trap_redirect_valid(trap_redirect_valid),
+        .trap_redirect_src(trap_redirect_src),
+        .pc_en(pc_en),
+        .pc_redirect_valid(pc_redirect_valid),
+        .pc_redirect_src(pc_redirect_src),
+        .if_id_stall(if_id_stall),
+        .if_id_flush(if_id_flush),
+        .id_ex_flush(id_ex_flush),
+        .ex_mem_flush(ex_mem_flush),
+        .mem_wb_flush(mem_wb_flush)
+    );
+
+    trap_ctrl u_trap_ctrl (
+        .rstn(rstn),
+        // 同步异常
+        input wire          wb_valid,
+        input wire          wb_exception_valid,
+        // mret
+        input wire          wb_is_mret,
+        // replay
+        input wire          wb_is_csr,
+        input wire          mem_valid,
+        input wire          ex_valid,
+        input wire          id_valid,
+        // 异步中断
+        input wire [31:0]   mstatus,
+        input wire [31:0]   mie,
+        input wire [31:0]   mip,
+        // output
+        output reg          trap_valid,
+        // output wire      exception_valid,
+        // output wire      mret_valid,
+        // output wire      interrupt_valid,
+        output wire [1:0]   trap_cause_src,
+        .redirect_valid(redirect_valid),
+        .redirect_addr_src(redirect_addr_src)
+);
+
+    hazard_unit u_hazard_unit (
+        .rstn(rstn),
+        
+        .id_valid(id_ex_valid),
+        .id_rs1_addr(id_ex_rs1_addr),
+        .id_rs1_used(id_ex_rs1_used),
+        .id_rs2_addr(id_ex_rs2_addr),
+        .id_rs2_used(id_ex_rs2_used),
+
+        .ex_valid(),
+        .ex_rs1_addr(),
+        .ex_rs1_used(),
+        .ex_rs2_addr(),
+        .ex_rs2_used(),
+        .ex_csr_addr(),
+        .ex_csr_used(),
+        .ex_rd1_addr(),
+        .ex_is_load(),
+
+        input wire          mem_valid,
+        input wire [4:0]    mem_rd1_addr,
+        input wire          mem_reg_write,
+        input wire [11:0]   mem_csr_addr,
+        input wire          mem_csr_write,
+
+        input wire          wb_valid,
+        input wire [4:0]    wb_rd1_addr,
+        input wire          wb_reg_write,
+        input wire [11:0]   wb_csr_addr,
+        input wire          wb_csr_write,
+
+        .ex_rs1_src(ex_rs1_src),
+        .ex_rs2_src(ex_rs2_src),
+        .ex_csr_src(ex_csr_src),
+        .id_rs1_src(id_rs1_src),
+        .id_rs2_src(id_rs2_src),
+        .load_use_hazard(load_use_hazard)
+    );
+
+    always @(*) begin
+        case(pc_redirect_src)
+            REDIRECT_ADDR_SRC_CURRENT_PC: pc_redirect_addr = pc_current;
+            REDIRECT_ADDR_SRC_ID_PC     : pc_redirect_addr = if_id_pc;
+            REDIRECT_ADDR_SRC_EX_PC     : pc_redirect_addr = id_ex_pc;
+            REDIRECT_ADDR_SRC_MEM_PC    : pc_redirect_addr = ex_mem_pc;
+            REDIRECT_ADDR_SRC_WB_PC     : pc_redirect_addr = mem_wb_pc;
+            REDIRECT_ADDR_SRC_MTVEC     : pc_redirect_addr = {mtvec[31:2], 2'h0};
+            REDIRECT_ADDR_SRC_MEPC      : pc_redirect_addr = mepc;
+            REDIRECT_ADDR_SRC_BRANCH    : pc_redirect_addr = bru_target_addr;
+        endcase
+    end
+
+    // ########## IF ##########
+    if_stage u_if_stage (
+        .clk(clk),
+        .rstn(rstn),
+        // ibus
+        .ibus_rdata(ibus_rdata),
+        .ibus_error(ibus_error),
+        .ibus_req(ibus_req),
+        .ibus_addr(ibus_addr),
+        // controller
+        .pc_en(pc_en),
+        .pc_redirect_valid(pc_redirect_valid),
+        .pc_redirect_addr(pc_redirect_addr),
+        .if_id_stall(if_id_stall),
+        .if_id_flush(if_id_flush),
+        // 流水线寄存器
+        .if_id_instr(if_id_instr),
+        .if_id_pc(if_id_pc),
+        .if_id_valid(if_id_valid),
+        .if_id_exception_valid(if_id_exception_valid),
+        .if_id_exception_cause(if_id_exception_cause),
+        .if_id_exception_tval(if_id_exception_tval)
+);
+
+    // ########## ID ##########
+    id_stage u_id_stage (
+        .clk(clk),
+        .rstn(rstn),
+        // 上一级流水线寄存器
+        .if_id_instr(if_id_instr),
+        .if_id_pc(if_id_pc),
+        .if_id_valid(if_id_valid),
+        .if_id_exception_valid(if_id_exception_valid),
+        .if_id_exception_cause(if_id_exception_cause),
+        .if_id_exception_tval(if_id_exception_tval),
+        // controller
+        .id_ex_flush(id_ex_flush),
+        // hazard
+        .id_rs1_src(id_rs1_src),
+        .id_rs2_src(id_rs2_src),
+        // regfile wb
+        .reg_we(),
+        .reg_waddr1(),
+        .reg_wdata1(),
+        // 流水线寄存器
+        .id_ex_alu_ctrl(id_ex_alu_ctrl),
+        .id_ex_reg_write(id_ex_reg_write),
+        .id_ex_mem_write(id_ex_mem_write),
+        .id_ex_reg_src(id_ex_reg_src),
+        .id_ex_rd1_addr(id_ex_rd1_addr),
+        .id_ex_reg_rdata1(id_ex_reg_rdata1),
+        .id_ex_reg_rdata2(id_ex_reg_rdata2),
+        .id_ex_imm_extend(id_ex_imm_extend),
+        .id_ex_alu_src1(id_ex_alu_src1), 
+        .id_ex_alu_src2(id_ex_alu_src2),
+        .id_ex_pc(id_ex_pc),
+        .id_ex_funct3(id_ex_funct3),
+        .id_ex_rs1_addr(id_ex_rs1_addr), 
+        .id_ex_rs2_addr(id_ex_rs2_addr),
+        .id_ex_opcode(id_ex_opcode),
+        .id_ex_valid(id_ex_valid),
+        .id_ex_csr_addr(id_ex_csr_addr),
+        .id_ex_csr_write(id_ex_csr_write),
+        .id_ex_is_mret(id_ex_is_mret)
+        .id_ex_exception_valid(id_ex_exception_valid),
+        .id_ex_exception_cause(id_ex_exception_cause),
+        .id_ex_exception_tval(id_ex_exception_tval)
+);
+
+    // ########## EXE ##########
+module ex_stage (
+    input wire          clk,
+    input wire          rstn,
+    // 上一级流水线寄存器
+    input wire [3:0]    id_ex_alu_ctrl,
+    input wire          id_ex_reg_write,
+    input wire          id_ex_mem_write,
+    input wire [2:0]    id_ex_reg_src,
+    input wire [4:0]    id_ex_rd1_addr,
+    input wire [31:0]   id_ex_reg_rdata1,
+    input wire [31:0]   id_ex_reg_rdata2,
+    input wire [31:0]   id_ex_imm_extend,
+    input wire          id_ex_alu_src1, id_ex_alu_src2,
+    input wire [31:0]   id_ex_pc,
+    input wire [2:0]    id_ex_funct3,
+    input wire [4:0]    id_ex_rs1_addr, id_ex_rs2_addr,
+    input wire [6:0]    id_ex_opcode,
+    input wire          id_ex_valid,
+    input wire [11:0]   id_ex_csr_addr,
+    input wire          id_ex_csr_write,
+    input wire          id_ex_is_mret
+    input wire          id_ex_exception_valid,
+    input wire [31:0]   id_ex_exception_cause,
+    input wire [31:0]   id_ex_exception_tval,
+    // controller
+    output wire         branch_taken,
+    output wire [31:0]  bru_target_addr,
+    // hazard
+    input wire [1:0]    ex_rs1_src,
+    input wire [1:0]    ex_rs2_src,
+    input wire [1:0]    ex_csr_src,
+    input wire [31:0]   mem_reg_wdata1,
+    input wire [31:0]   reg_wdata1,
+    input wire [31:0]   mem_csr_wdata,
+    // trap
+    input wire          trap_valid,
+    input wire          mret_valid,
+    output wire [31:0]  mstatus_out,
+    output wire [31:0]  mie_out,
+    output wire [31:0]  mip_out,
+    output wire [31:0]  mtvec_out,
+    output wire [31:0]  mepc_out,
+    // csr wb
+    input wire          csr_we,
+    input wire [11:0]   csr_waddr,
+    input wire [31:0]   csr_wdata,
+    input wire [31:0]   mepc_in,
+    input wire [31:0]   mcause_in,
+    input wire [31:0]   mtval_in,
+    // irq
+    input wire          irq_external, 
+    input wire          irq_software, 
+    input wire          irq_timer,
+    // 流水线寄存器
+    output reg          ex_mem_reg_write;
+    output reg          ex_mem_mem_write;
+    output reg [2:0]    ex_mem_reg_src;
+    output reg [4:0]    ex_mem_rd1_addr;
+    output reg [31:0]   ex_mem_alu_result;
+    output reg [2:0]    ex_mem_funct3;
+    output reg [31:0]   ex_mem_reg_rdata1;
+    output reg [31:0]   ex_mem_reg_rdata2;
+    output reg [31:0]   ex_mem_imm_extend;
+    output reg [31:0]   ex_mem_pc;
+    output reg          ex_mem_valid;
+    output reg          ex_mem_exception_valid;
+    output reg [31:0]   ex_mem_exception_cause;
+    output reg [31:0]   ex_mem_exception_tval;
+    output reg [11:0]   ex_mem_csr_addr;
+    output reg [31:0]   ex_mem_csr_rdata;
+    output reg [31:0]   ex_mem_csr_wdata;
+    output reg          ex_mem_csr_write;
+    output reg          ex_mem_is_mret;
+);
+
+
+endmodule
+
+
+
+
+
+
+
+module rv32_core #(
+    parameter [31:0] RESET_ADDR = 32'h0
+)(
+    input wire          clk,
+    input wire          rstn,
+    // ibus
+    output wire         ibus_req,
+    output wire [31:0]  ibus_addr,
+    input wire [31:0]   ibus_rdata,
+    input wire          ibus_error,
+    // dbus
+    output wire         dbus_req,
+    output wire         dbus_we,
+    output wire [3:0]   dbus_wmask,
+    output wire [31:0]  dbus_addr,
+    output wire [31:0]  dbus_wdata,
+    input wire [31:0]   dbus_rdata,
+    input wire          dbus_error,
+    // irq
     input wire irq_timer, 
     input wire irq_software, 
     input wire irq_external

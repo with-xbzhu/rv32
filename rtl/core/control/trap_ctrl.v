@@ -1,78 +1,93 @@
-module trap_ctrl(
-    input wire rstn,
-    input wire mem_wb_valid,
-    input wire mem_wb_exception_valid,
-    input wire mem_wb_csr_write,
-    input wire mem_wb_mret,
-    
-    input wire [31:0] mtvec,
-    input wire [31:0] mepc,
-    input wire [31:0] mstatus,
-    input wire [31:0] mie,
-    input wire [31:0] mip,
-
-    input wire [31:0] irq_resume_pc,
-
-    output wire trap_valid,
-    output wire mret_valid,
-
-    output wire interrupt_valid,
-    output wire [31:0] interrupt_cause,
-
-    output wire csr_irq_replay,
-
-    output wire redirect_valid,
-    output wire [31:0] redirect_addr,
-    
-    output wire trap_flush
+module trap_ctrl (
+    input wire          rstn,
+    // 同步异常
+    input wire          wb_valid,
+    input wire          wb_exception_valid,
+    // mret
+    input wire          wb_is_mret,
+    // replay
+    input wire          wb_is_csr,
+    input wire          mem_valid,
+    input wire          ex_valid,
+    input wire          id_valid,
+    // 异步中断
+    input wire [31:0]   mstatus,
+    input wire [31:0]   mie,
+    input wire [31:0]   mip,
+    // output
+    output reg          trap_valid,
+    // output wire      exception_valid,
+    // output wire      mret_valid,
+    // output wire      interrupt_valid,
+    output wire [1:0]   trap_cause_src,
+    output wire         redirect_valid,
+    output reg [2:0]    redirect_addr_src
 );
 
-    `include "trap.vh"
-
+    // 重定位优先级: exception > mret > replay > interrupt
     wire exception_valid;
-    wire irq_pending_external, irq_pending_timer, irq_pending_software;
-    wire wb_csr_write;
-    wire irq_request;
+    wire mret_valid;
+    wire replay_valid;
+    wire interrupt_valid;
     wire irq_raw_pending;
+    wire irq_pending_external, irq_pending_software, irq_pending_timer;
+    wire irq_pendingk;
 
-    assign irq_raw_pending = mip[3] || mip[7] || mip[11];
-
-    // 同步异常
-    assign exception_valid = rstn && mem_wb_valid && mem_wb_exception_valid;
-    
-    // 中断异常
+    assign exception_valid  = rstn && wb_valid && wb_exception_valid;
+    assign mret_valid       = rstn && wb_valid && !exception_valid && wb_is_mret;
+    assign irq_raw_pending  = mip[3] && mip[7] && mip[11]; // 不判断使能,因为replay本身就可能会修改使能
+    assign replay_valid     = rstn && wb_valid && !exception_valid && !mret_valid && wb_is_csr && irq_raw_pending;
     assign irq_pending_external = mstatus[3] && mie[11] && mip[11];
-    assign irq_pending_timer = mstatus[3] && mie[7] && mip[7];
     assign irq_pending_software = mstatus[3] && mie[3] && mip[3];
-    assign irq_request = irq_pending_external || irq_pending_timer || irq_pending_software;
-    assign interrupt_valid = rstn && irq_request && !exception_valid && !mret_valid && !wb_csr_write;
-    
-    // 中断原因
-    assign interrupt_cause = 
-        irq_pending_external ? IRQ_CAUSE_EXTERNAL :
-        irq_pending_software ? IRQ_CAUSE_SOFTWARE :
-        irq_pending_timer ? IRQ_CAUSE_TIMER :
-        32'h0;
+    assign irq_pending_timer    = mstatus[3] && mie[7] && mip[7];
+    assign irq_pending          = irq_pending_external || irq_pending_software || irq_pending_timer;
+    assign interrupt_valid      = rstn && !exception_valid && !mret_valid && !replay_valid && irq_pending;
 
-    // 同步or中断导致trap
-    assign trap_valid = exception_valid || interrupt_valid;
-    
-    // MRET
-    assign mret_valid = rstn && mem_wb_valid && !mem_wb_exception_valid && mem_wb_mret;
+    assign trap_valid     = exception_valid || interrupt_valid;
+    assign redirect_valid = trap_valid || mret_valid || replay_valid;
 
-    // 有效csr写入且中断导致中断replay
-    assign wb_csr_write = rstn && mem_wb_valid && !mem_wb_exception_valid && mem_wb_csr_write;
-    assign csr_irq_replay = rstn && irq_raw_pending && wb_csr_write && !exception_valid && !mret_valid;
+    always @(*) begin
+        trap_cause_src = 2'h0;
+        if (exception_valid) begin
+            trap_cause_src = TRAP_CAUSE_SRC_EXCEPTION;
+        end
+        // 中断优先级: external > software > timer
+        else if (interrupt_valid) begin
+            if (irq_pending_external) begin
+                trap_cause_src = TRAP_CAUSE_SRC_EXTERNAL;
+            end
+            else if (irq_pending_software) begin
+                trap_cause_src = TRAP_CAUSE_SRC_SOFTWARE;
+            end
+            else if (irq_pending_timer) begin
+                trap_cause_src = TRAP_CAUSE_SRC_TIMER;
+            end
+        end
+    end
 
-    // trap or mret导致重定向
-    assign redirect_valid = trap_valid || mret_valid || csr_irq_replay;
-    assign redirect_addr =
-        trap_valid ? {mtvec[31:2], 2'h0} :
-        mret_valid ? mepc :
-        csr_irq_replay ? irq_resume_pc :
-        32'h0;
+    always @(*) begin
+        redirect_addr_src = 2'h0;
 
-    // 全流水线flush
-    assign trap_flush = redirect_valid;
+        if (trap_valid) begin
+            redirect_addr_src = REDIRECT_ADDR_SRC_MTVEC;
+        end
+        if (mret_valid) begin
+            redirect_addr_src = REDIRECT_ADDR_SRC_MEPC;
+        end
+        if (replay_valid) begin
+            if (ex_valid) begin
+                redirect_addr_src = REDIRECT_ADDR_SRC_EX_PC;
+            end
+            else if (mem_valid) begin
+                redirect_addr_src = REDIRECT_ADDR_SRC_MEM_PC;
+            end
+            else if (id_valid) begin
+                redirect_addr_src = REDIRECT_ADDR_SRC_ID_PC;
+            end
+            else begin
+                redirect_addr_src = REDIRECT_ADDR_SRC_CURRENT_PC;
+            end
+        end
+    end
 
 endmodule
