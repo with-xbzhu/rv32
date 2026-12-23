@@ -176,6 +176,15 @@ module decoder(
                 imm_src   = IMM_SRC_J;
             end
 
+            OP_MISC_MEM: begin
+                reg_write = 1'b0;
+                mem_write = 1'b0;
+                csr_write = 1'b0;
+                rs1_used  = 1'b0;
+                rs2_used  = 1'b0;
+                alu_ctrl  = ALU_UNUSED;
+            end
+
             OP_SYSTEM: begin
                 reg_write = 1'h0;
                 mem_write = 1'h0;
@@ -263,6 +272,7 @@ module decoder(
             end
             OP_JALR: instr_legal = (funct3 == 3'b000);
             OP_LUI, OP_AUIPC, OP_J: instr_legal = 1'h1;
+            OP_MISC_MEM: instr_legal = (funct3 == 3'b000);
             OP_SYSTEM: begin
                 if (funct3 == 3'b000) begin
                     instr_legal =
