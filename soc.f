@@ -7,11 +7,6 @@
 ./rtl/core/execute/branch_unit.v
 ./rtl/core/execute/csr_alu.v
 ./rtl/core/execute/load_store_unit.v
-./rtl/core/pipeline/ex_stage.v
-./rtl/core/pipeline/id_stage.v
-./rtl/core/pipeline/if_stage.v
-./rtl/core/pipeline/mem_stage.v
-./rtl/core/pipeline/wb_stage.v
 ./rtl/core/register/csr_regfile.v
 ./rtl/core/register/regfile.v
 ./rtl/core/rv32_core.v
