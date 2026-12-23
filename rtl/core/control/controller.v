@@ -14,9 +14,11 @@ module controller(
     output reg          mem_wb_flush
 );
 
+    `include "core.vh"
+
     always @(*) begin
         if (trap_redirect_valid) begin
-            pc_en            = 1'h1;
+            pc_en             = 1'h1;
             pc_redirect_valid = 1'h1;
             pc_redirect_src   = trap_redirect_src;
             if_id_stall       = 1'h0;
@@ -26,7 +28,7 @@ module controller(
             mem_wb_flush      = 1'h1;
         end
         else if (branch_taken) begin
-            pc_en            = 1'h1;
+            pc_en             = 1'h1;
             pc_redirect_valid = 1'h1;
             pc_redirect_src   = REDIRECT_ADDR_SRC_BRANCH;
             if_id_stall       = 1'h0;
@@ -36,19 +38,19 @@ module controller(
             mem_wb_flush      = 1'h0;
         end
         else if (load_use_hazard) begin
-            pc_en            = 1'h0;
+            pc_en             = 1'h0;
             pc_redirect_valid = 1'h0;
-            pc_redirect_src   = 2'h0;
+            pc_redirect_src   = 3'h0;
             if_id_stall       = 1'h1;
             if_id_flush       = 1'h0;
             id_ex_flush       = 1'h1;
-            ex_mem_flush      = 1'h1;
-            mem_wb_flush      = 1'h1;
+            ex_mem_flush      = 1'h0;
+            mem_wb_flush      = 1'h0;
         end
         else begin
-            pc_en            = 1'h1;
+            pc_en             = 1'h1;
             pc_redirect_valid = 1'h0;
-            pc_redirect_src   = 2'h0;
+            pc_redirect_src   = 3'h0;
             if_id_stall       = 1'h0;
             if_id_flush       = 1'h0;
             id_ex_flush       = 1'h0;

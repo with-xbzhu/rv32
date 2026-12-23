@@ -18,7 +18,7 @@ module ex_stage (
     input wire          id_ex_valid,
     input wire [11:0]   id_ex_csr_addr,
     input wire          id_ex_csr_write,
-    input wire          id_ex_is_mret
+    input wire          id_ex_is_mret,
     input wire          id_ex_exception_valid,
     input wire [31:0]   id_ex_exception_cause,
     input wire [31:0]   id_ex_exception_tval,
@@ -32,6 +32,7 @@ module ex_stage (
     input wire [31:0]   mem_reg_wdata1,
     input wire [31:0]   reg_wdata1,
     input wire [31:0]   mem_csr_wdata,
+    input wire          ex_mem_flush,
     // trap
     input wire          trap_valid,
     input wire          mret_valid,
@@ -52,25 +53,25 @@ module ex_stage (
     input wire          irq_software, 
     input wire          irq_timer,
     // 流水线寄存器
-    output reg          ex_mem_reg_write;
-    output reg          ex_mem_mem_write;
-    output reg [2:0]    ex_mem_reg_src;
-    output reg [4:0]    ex_mem_rd1_addr;
-    output reg [31:0]   ex_mem_alu_result;
-    output reg [2:0]    ex_mem_funct3;
-    output reg [31:0]   ex_mem_reg_rdata1;
-    output reg [31:0]   ex_mem_reg_rdata2;
-    output reg [31:0]   ex_mem_imm_extend;
-    output reg [31:0]   ex_mem_pc;
-    output reg          ex_mem_valid;
-    output reg          ex_mem_exception_valid;
-    output reg [31:0]   ex_mem_exception_cause;
-    output reg [31:0]   ex_mem_exception_tval;
-    output reg [11:0]   ex_mem_csr_addr;
-    output reg [31:0]   ex_mem_csr_rdata;
-    output reg [31:0]   ex_mem_csr_wdata;
-    output reg          ex_mem_csr_write;
-    output reg          ex_mem_is_mret;
+    output reg          ex_mem_reg_write,
+    output reg          ex_mem_mem_write,
+    output reg [2:0]    ex_mem_reg_src,
+    output reg [4:0]    ex_mem_rd1_addr,
+    output reg [31:0]   ex_mem_alu_result,
+    output reg [2:0]    ex_mem_funct3,
+    output reg [31:0]   ex_mem_reg_rdata1,
+    output reg [31:0]   ex_mem_reg_rdata2,
+    output reg [31:0]   ex_mem_imm_extend,
+    output reg [31:0]   ex_mem_pc,
+    output reg          ex_mem_valid,
+    output reg          ex_mem_exception_valid,
+    output reg [31:0]   ex_mem_exception_cause,
+    output reg [31:0]   ex_mem_exception_tval,
+    output reg [11:0]   ex_mem_csr_addr,
+    output reg [31:0]   ex_mem_csr_rdata,
+    output reg [31:0]   ex_mem_csr_wdata,
+    output reg          ex_mem_csr_write,
+    output reg          ex_mem_is_mret
 );
 
     wire [31:0] ex_reg_rdata1, ex_reg_rdata2;
@@ -219,7 +220,7 @@ module ex_stage (
             ex_mem_csr_write        <= 1'h0;
             ex_mem_is_mret          <= 1'h0;
         end
-        else if (ex_flush) begin
+        else if (ex_mem_flush) begin
             ex_mem_reg_write        <= 1'h0;
             ex_mem_mem_write        <= 1'h0;
             ex_mem_reg_src          <= 3'h0;

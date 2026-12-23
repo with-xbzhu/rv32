@@ -6,8 +6,8 @@ module load_store_unit(
     output reg [3:0] wmask,
     input wire [31:0] mem_rdata,
     output reg [31:0] load_data,
-    output reg load_aligned,
-    output reg store_aligned
+    output reg load_misaligned,
+    output reg store_misaligned
 );
 
     wire [7:0]  rdata_byte = mem_rdata[{addr_offset, 3'b000} +: 8];
@@ -59,26 +59,26 @@ module load_store_unit(
     end
 
     always @(*) begin
-    load_aligned  = 1'b0;
-    store_aligned = 1'b0;
+    load_misaligned  = 1'b0;
+    store_misaligned = 1'b0;
 
     case (funct3)
         3'b000: begin
-            load_aligned  = 1'b1;
-            store_aligned = 1'b1;
+            load_misaligned  = 1'b0;
+            store_misaligned = 1'b0;
         end
         3'b001: begin
-            load_aligned  = !addr_offset[0];
-            store_aligned = !addr_offset[0];
+            load_misaligned  = addr_offset[0];
+            store_misaligned = addr_offset[0];
         end
         3'b010: begin
-            load_aligned  = (addr_offset == 2'b00);
-            store_aligned = (addr_offset == 2'b00);
+            load_misaligned  = (addr_offset != 2'b00);
+            store_misaligned = (addr_offset != 2'b00);
         end
         3'b100:
-            load_aligned = 1'b1;
+            load_misaligned = 1'b0;
         3'b101:
-            load_aligned = !addr_offset[0];
+            load_misaligned = addr_offset[0];
         default: ;
     endcase
 end

@@ -16,7 +16,6 @@ module decoder(
     output reg          instr_legal
 );
 
-    `include "alu.vh"
     `include "isa.vh"
     `include "core.vh"
     `include "csr.vh"
@@ -26,6 +25,7 @@ module decoder(
     wire [6:0] funct7   = instr[31:25];
     wire [4:0] rd1_addr = instr[11:7];
     wire [4:0] rs1_addr = instr[19:15];
+    wire [4:0] imm_csr  = instr[19:15];
 
     always@(*) begin
         reg_write = 1'h0; 
@@ -37,7 +37,7 @@ module decoder(
         alu_src1  = ALU_SRC1_RS1;           // 0:rs1, 1:pc
         alu_src2  = ALU_SRC2_RS2;           // 0:rs2, 1:imm
         reg_src   = REG_SRC_ALU;            // 0:alu_result, 1:memory, 2:pc+4, 3:imm
-        imm_src   = IMM_EXTENSION_SRC_R;    // 0:R, 1:I, 2:S, 3:B, 4:U, 5:J, 6:SYS
+        imm_src   = IMM_SRC_R;    // 0:R, 1:I, 2:S, 3:B, 4:U, 5:J, 6:SYS
 
         case(opcode)
 
@@ -185,8 +185,10 @@ module decoder(
                 reg_src   = REG_SRC_ALU; 
                 alu_ctrl  = ALU_UNUSED;
                 imm_src   = IMM_SRC_SYS;
-                if (funct3 != 3'h0) begin
+                if (funct3 != 3'b000 && funct3 != 3'b100) begin
                     rs1_used  = !funct3[2];
+                    reg_write = 1'h1;
+                    reg_src   = REG_SRC_CSR;
                     case(funct3)
                         CSR_OP_CSRRW  : csr_write = 1'h1;
                         CSR_OP_CSRRS  : csr_write = (rs1_addr != 5'h0);
@@ -194,12 +196,13 @@ module decoder(
                         CSR_OP_CSRRWI : csr_write = 1'h1;
                         CSR_OP_CSRRSI : csr_write = (imm_csr != 5'h0);
                         CSR_OP_CSRRCI : csr_write = (imm_csr != 5'h0);
+                    endcase
                 end
                 else begin
                     rs1_used  = 1'h0;
                     csr_write = 1'h0;
                 end
-
+            end
         endcase
     end
 
@@ -212,6 +215,7 @@ module decoder(
                 INSTR_ECALL:  is_ecall  = 1'h1;
                 INSTR_EBREAK: is_ebreak = 1'h1;
                 INSTR_MRET:   is_mret   = 1'h1;
+            endcase
         end
     end
 

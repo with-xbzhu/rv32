@@ -9,7 +9,6 @@ module csr_regfile(
     input wire we,
     input wire [11:0]   waddr,
     input wire [31:0]   wdata,
-    output reg          waddr_legal,
     // 中断
     input wire irq_timer,
     input wire irq_software,
@@ -57,22 +56,6 @@ module csr_regfile(
             CSR_ADDR_MTVAL:  rdata = mtval;
             CSR_ADDR_MIP: rdata = mip_out;
             default: raddr_legal = 1'h0;
-        endcase
-    end
-
-    always @(*) begin
-        waddr_legal = 1'h1;
-        case (waddr)
-            CSR_ADDR_MSTATUS: ;
-            CSR_ADDR_MISA: ;
-            CSR_ADDR_MIE: ;
-            CSR_ADDR_MTVEC: ;
-            CSR_ADDR_MSCRATCH: ;
-            CSR_ADDR_MEPC: ;
-            CSR_ADDR_MCAUSE: ;
-            CSR_ADDR_MTVAL:  ;
-            CSR_ADDR_MIP: ;
-            default: waddr_legal = 1'h0;
         endcase
     end
 

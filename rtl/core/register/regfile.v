@@ -3,10 +3,10 @@ module regfile(
     input wire          reg_we,
     input wire [4:0]    raddr1,
     input wire [4:0]    raddr2,
-    input wire [4:0]    waddr1,
+    input wire [4:0]    waddr,
     output wire [31:0]  rdata1,
     output wire [31:0]  rdata2,
-    input wire [31:0]   wdata1
+    input wire [31:0]   wdata
 );
 
     reg [31:0] reg_files [31:0];
@@ -15,8 +15,8 @@ module regfile(
     assign rdata2 = (raddr2 == 5'h0) ? 32'h0 : reg_files[raddr2];
     
     always@(posedge clk) begin
-        if (reg_we & waddr1 != 5'h0)
-            reg_files[waddr1] <= wdata1;
+        if (reg_we & waddr != 5'h0)
+            reg_files[waddr] <= wdata;
     end
 
 endmodule

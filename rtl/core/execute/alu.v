@@ -4,7 +4,7 @@ module alu(
     input wire [31:0] op2,
     output reg [31:0] result
 );
-    `include "alu.vh"
+    `include "core.vh"
 
     always@(*) begin 
         case(alu_ctrl)
