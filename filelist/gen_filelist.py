@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RTL_DIR = ROOT / "rtl"
 INCLUDE_DIR = ROOT / "include"
-OUTPUT = ROOT / "soc.f"
+OUTPUT = ROOT / "filelist/soc.f"
 
 # Common HDL source extensions. Headers (.vh/.svh) are not standalone units.
 RTL_EXTENSIONS = {".v", ".sv", ".vhd", ".vhdl", ".vp", ".vlog", ".verilog"}

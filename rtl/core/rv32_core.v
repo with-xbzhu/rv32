@@ -812,7 +812,13 @@ module rv32_core #(
 
     // MEM阶段GPR前递使能。只有有效、无异常、需要写回GPR且结果已经就绪的指令才能作为MEM-EX前递的数据生产者
     // 当前实现不支持Load结果从MEM直接前递到EX，Load-Use相关性通过Stall和WB-EX前递解决
-    assign mem_reg_forward_en = mem_exec_valid && ex_mem_reg_write && !mem_is_load;
+    // assign mem_reg_forward_en = mem_exec_valid && ex_mem_reg_write && !mem_is_load;
+    assign mem_reg_forward_en =
+        ex_mem_valid &&
+        !ex_mem_exception_valid &&
+        ex_mem_reg_write &&
+        !mem_is_load &&
+        !mem_is_store;
 
     // MEM阶段异常：1.LOAD地址没对齐 2.STORE地址没对齐
     always @(*) begin

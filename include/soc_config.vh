@@ -7,7 +7,7 @@
 // System Configuration
 // ============================================================
 
-`define SOC_CLK_FREQ_HZ      50_000_000
+`define SOC_CLK_FREQ_HZ      100_000_000
 `define SOC_RESET_ADDR       `BOOT_ROM_ADDR_BASE
 
 // ============================================================
