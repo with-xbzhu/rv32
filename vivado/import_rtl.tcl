@@ -1,4 +1,4 @@
-set filelist {C:/Users/withx/Desktop/soc/rv32/filelist/soc.f}
+set filelist {/mnt/hgfs/share/rv32/filelist/soc.f}
 set top_module soc_top
 
 # Run in Vivado Tcl Console after opening an RTL project.
