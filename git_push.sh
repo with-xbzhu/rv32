@@ -8,7 +8,7 @@ COMMIT_MSG="add c_boot test"
 # Excluded files and directories
 EXCLUDES=(
     "/.vscode/"
-    "git.bash"
+    "git_push.bash"
     "/sim/build/"
     "/sim/logs/"
     "/sim/vcs/"
