@@ -8,7 +8,7 @@ COMMIT_MSG="add c_boot test"
 # Excluded files and directories
 EXCLUDES=(
     "/.vscode/"
-    "git_push.bash"
+    "git_push.sh"
     "/sim/build/"
     "/sim/logs/"
     "/sim/vcs/"
@@ -39,3 +39,4 @@ if git diff --cached --quiet; then
 fi
 
 git commit -m "$COMMIT_MSG"
+git push
