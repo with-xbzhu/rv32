@@ -44,9 +44,9 @@ VERDI       ?= verdi
 VCS_FLAGS   ?= -full64 -sverilog -debug_access+all -kdb
 FSDB        ?= 1
 DUMP        ?= 1
-TRACE       ?= 1
+TRACE       ?= 0
 UART_TEST   ?= 0
-MAX_CYCLES  ?= 500000
+MAX_CYCLES  ?= 10000
 
 # Output files 
 BUILD_DIR   := sim/build

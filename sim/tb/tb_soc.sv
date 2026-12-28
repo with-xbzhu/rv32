@@ -58,6 +58,11 @@ module tb_soc;
                 $fatal(1, "Cannot open reference: %s", ref_path);
         end
 
+        if ($test$plusargs("UART_TEST")) begin
+            for (int i = 0; i < 16384; i++)
+                u_soc_top.u_sram0.memory[i] = 32'ha5a5a5a5;
+        end
+
         repeat (10) @(negedge clk);
         rstn = 1;
     end

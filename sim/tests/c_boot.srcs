@@ -1,2 +1,2 @@
 sim/tests/startup.S
-sim/tests/main.c
+sim/tests/c_boot.c

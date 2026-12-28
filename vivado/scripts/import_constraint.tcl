@@ -1,4 +1,4 @@
-set xdc_config {{/mnt/hgfs/share/rv32/vivado/constraint.xdc true true}}
+set xdc_config {{/data/rv32/vivado/constraint/constraint.xdc true true}}
 
 # Run in Vivado Tcl Console after opening an RTL project.
 # Each entry: {absolute XDC path, synthesis flag, implementation flag}.
