@@ -55,8 +55,8 @@ module axi_master(
     reg request_busy;
 
     assign req_ready = !request_busy;
-    assign bready    = !rsp_valid;
-    assign rready    = !rsp_valid;
+    assign bready    = request_busy && write_reg && !rsp_valid;
+    assign rready    = request_busy && !write_reg && !rsp_valid;
 
     assign req_fire = req_valid && req_ready;
     assign aw_fire  = awvalid && awready;
@@ -81,7 +81,7 @@ module axi_master(
         end
     end
 
-       always @(posedge clk or negedge rstn) begin
+    always @(posedge clk or negedge rstn) begin
         if (!rstn) begin
             rdata_reg <= 32'h0;
             resp_reg  <= 2'h0;
